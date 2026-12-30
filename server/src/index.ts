@@ -13,6 +13,7 @@ import cors from "cors";
 import express, {Request, Response, NextFunction} from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { prisma } from "./db.js";
 
 const app = express();
 app.use(cors());
@@ -24,32 +25,33 @@ function logger(req: Request, res: Response, next: NextFunction) {
 }
 app.use(logger);
 
-let notes: {id: number; text:string}[] =[];
-let nextId = 1;
+
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
-app.get("/api/notes", (req, res) =>{
-  return res.json(notes)
+app.get("/api/notes", async(req, res) =>{
+  const notes = await prisma.note.findMany();
+  res.json(notes);
 });
-app.post("/api/notes", (req, res) =>{
+app.post("/api/notes", async(req, res) =>{
   const text = req.body.text
-  if(typeof text !== "string" || text.trim() === "")
-    return res.status(400).json({ error: "Pole text musi być niepustym" });
+  if(typeof text !== "string" || text.trim() === ""){
+     return res.status(400).json({ error: "Pole text musi być niepustym" });
 
-  const note = { id: nextId++, text };
-  notes.push(note);
+  }
+   
+  const note = await prisma.note.create({ data: { text } });
   res.status(201).json(note);
 });
-app.delete("/api/notes/:id", (req, res) =>{
-  const id = Number(req.params.id)
-  const index = notes.findIndex(n => n.id === id) ;
-  if(index===-1){
-    return res.status(404).json({error:"nie ma takiego indexa"})
+app.delete("/api/notes/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    await prisma.note.delete({ where: { id: id } })
+    res.sendStatus(204);
+  } catch {
+    res.status(404).json({ error: "Nie ma takiej notatki" });
   }
-  notes.splice(index,1);
-  res.sendStatus(204);
 });
 app.get("/api/ping", (_req, res) => {
   res.json({ "message": "pong" });
