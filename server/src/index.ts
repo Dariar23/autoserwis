@@ -55,6 +55,19 @@ app.get("/api/me", requireAuth, async(req: AuthRequest, res) =>{
   }
   return res.json({id: user.id, name: user.name, email: user.email, role: user.role})
 });
+
+const requireRole = (...roles: string[]) => {
+  return (req: AuthRequest, res: Response, next: NextFunction) => {
+    if(!req.user || !roles.includes(req.user.role)){
+      return res.status(403).json({error: "Brak uprawnień"})
+    }
+    next()
+  };
+};
+
+app.get("/api/admin/ping", requireAuth, requireRole("ADMIN"), (req, res) => {
+  res.json({ message: "Cześć, adminie" });
+});
 const registerSchema = z.object({
   name: z.string().min(2),
   email: z.string().email(),
