@@ -32,7 +32,29 @@ function logger(req: Request, res: Response, next: NextFunction) {
   next();
 }
 app.use(logger);
+type AuthRequest = Request & { user?: {userId: number; role:string}};
+const requireAuth = (req: AuthRequest, res: Response, next: NextFunction) => {
+  const header = req.headers.authorization; // "Bearer eyJ..." или undefined
 
+  if(!header || !header?.startsWith("Bearer ") ){
+    return res.status(401).json({error: "Brak tokenu"})
+  }
+  const token = header.slice(7);
+  try {
+    const payload = jwt.verify(token, JWT_SECRET) as { userId: number; role: string };
+    req.user = { userId: payload.userId, role: payload.role };
+    next();
+  } catch {
+    return res.status(401).json({ error: "Nieprawidłowy token" });
+  }
+};
+app.get("/api/me", requireAuth, async(req: AuthRequest, res) =>{
+  const user = await prisma.user.findUnique({ where: { id: req.user!.userId } })
+  if(!user){
+    return res.status(401).json({error : "Nie ma takiego użytkownika"})
+  }
+  return res.json({id: user.id, name: user.name, email: user.email, role: user.role})
+});
 const registerSchema = z.object({
   name: z.string().min(2),
   email: z.string().email(),
