@@ -14,6 +14,14 @@ import express, {Request, Response, NextFunction} from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { prisma } from "./db.js";
+import { z } from "zod";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error("Brak JWT_SECRET w pliku .env");
+}
 
 const app = express();
 app.use(cors());
@@ -25,8 +33,55 @@ function logger(req: Request, res: Response, next: NextFunction) {
 }
 app.use(logger);
 
+const registerSchema = z.object({
+  name: z.string().min(2),
+  email: z.string().email(),
+  password: z.string().min(6),
+});
+app.post("/api/auth/register", async (req, res) => {
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Nieprawidłowe dane" });
+  }
+  const { name, email, password } = parsed.data;
 
+  if(await prisma.user.findUnique({where :{ email}})){
+    return res.status(409).json({error: "Email jest już zajęty"})
+  }
+  const passwordHash = await bcrypt.hash(password, 10);
+  const user = await prisma.user.create({data: {name, email, passwordHash}})
+  return res.status(201).json({id: user.id, name: user.name, email: user.email, role: user.role})
+});
 
+const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Nieprawidłowe dane" });
+  }
+  const { email, password } = parsed.data;
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    return res.status(401).json({ error: "Nieprawidłowy email lub hasło" });
+  }
+
+  const ok = await bcrypt.compare(password, user.passwordHash);
+  if (!ok) {
+    return res.status(401).json({ error: "Nieprawidłowy email lub hasło" });
+  }
+  const token = jwt.sign(
+    { userId: user.id, role: user.role },
+    JWT_SECRET,
+    { expiresIn: "1h" }
+  );
+  res.json({token, user:{id :user.id, name: user.name,email: user.email,role: user.role}})
+
+});
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
